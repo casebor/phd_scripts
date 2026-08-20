@@ -25,12 +25,12 @@
 import pymol
 from pymol import cmd
 
-def export_objects_to_png(selection='all'):
+def export_objects_to_png(selection="all", w=2340, h=1239, r=1):
     objects = cmd.get_object_list(selection)
     cmd.disable(selection)
     for pobj in objects:
         cmd.enable(pobj)
-        cmd.png('{}.png'.format(pobj), width=2340, height=1239, ray=1)
+        cmd.png("{}.png".format(pobj), width=w, height=h, ray=r)
         cmd.disable(pobj)
 
 cmd.extend("export_objects_to_png", export_objects_to_png)

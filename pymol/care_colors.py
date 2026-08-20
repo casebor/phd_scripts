@@ -2,7 +2,7 @@
 
 from pymol import cmd
 
-def care_color_HH(selection):
+def care_color_HH(selection, mode=0):
     """
 DESCRIPTION
 
@@ -28,7 +28,8 @@ EXAMPLES
     cmd.color("deepteal", bases)
     cmd.color("tv_orange", polars)
     cmd.color("smudge", nonpolars)
-    util.cnc(selection)
+    if mode==0:
+        util.cnc(selection)
 # let pymol know about the function
 cmd.extend("care_color_HH", care_color_HH)
 
@@ -60,3 +61,26 @@ EXAMPLES
     util.cnc(selection)
 # let pymol know about the function
 cmd.extend("care_color_membrane", care_color_membrane)
+
+def care_ray_trace(mode=1, color="black"):
+    """
+DESCRIPTION
+
+    Adjust settings for raytracing with an outer line. The color of the outer
+    line is black as default, but it can be changed to another color string.
+    By default the shadows are disabled as well.
+
+USAGE
+
+    care_ray_trace, mode (1, 2 or 3), color (black, white, orange, etc)
+
+EXAMPLES
+
+    care_ray_trace
+    care_ray_trace, 2, white
+    """
+    cmd.set("ray_shadow", 0)
+    cmd.set("ray_trace_mode", mode)
+    cmd.set("ray_trace_color", color)
+# let pymol know about the function
+cmd.extend("care_ray_trace", care_ray_trace)
