@@ -159,8 +159,9 @@ def get_clusters(prepname, atoms, threshold=0.5):
 
 # Rotamers for SER are simpler since there is only the OG that moves with respect
 # to the rest of the residue
-# myrot = get_rotamers2("SER")
-# get_clusters("Z_SER", myrot)
+myrot = get_rotamers2("SER")
+struc.io.save_structure("SER_all.pdb", myrot)
+# get_clusters("SER", myrot)
 
 # In the case of HIS it is a bit more complicated, since the rotation can occur
 # between CB-CG and CG-ring, so two rotations were performed. At the end, the
@@ -171,5 +172,5 @@ def get_clusters(prepname, atoms, threshold=0.5):
 # get_clusters("Z_HIS_CB_CG", myrot)
 
 myrot = get_rotamers2("HIS")
-# struc.io.save_structure("HIS_all.pdb", myrot)
-get_clusters("HIS", myrot)
+struc.io.save_structure("HIS_all.pdb", myrot)
+# get_clusters("HIS", myrot)
