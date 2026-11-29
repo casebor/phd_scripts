@@ -8,6 +8,8 @@ import os
 import numpy as np
 from typing import List
 import biotite.structure as struc
+import biotite.structure.io.pdb as pdb_hand
+
 
 # These points are organized in the following way: the first point is on the Y-axis,
 # the following points are distributed into three layers, the first layer is below
@@ -177,8 +179,7 @@ def rotate_points(points, vec):
 def move_points(points, pos):
     return points + pos
 
-def func1(ser_clufile, his_clufile):
-    import biotite.structure.io.pdb as pdb_hand
+def build_conformations(ser_clufile, his_clufile, debug=True):
     # First load the file with the clusters for each residue
     hand_file = pdb_hand.PDBFile.read(ser_clufile)
     ser_clu = hand_file.get_structure()
@@ -194,6 +195,7 @@ def func1(ser_clufile, his_clufile):
         points = move_points(points, ser_og)
         # For each point, we need to generate all the HIS conformations possible
         for pi,point in enumerate(points):
+            coords = np.empty([len(his_clu),len(his_clu[0]), 3])
             for hi,his_conf in enumerate(his_clu):
                 # Get the necessary vectors that will be employed in following steps
                 ser_pt_vec = get_unit_vector(point - ser_og)
@@ -206,32 +208,40 @@ def func1(ser_clufile, his_clufile):
                 # Now with the angle and the vector, we can rotate the atoms of HIS to align
                 # with the vector from SER using atom NE2 as pivot
                 rot_his, his_ne2 = rotate_his_NE2(his_conf, ser_his_norm, -ser_his_angle)
-                rot_his = move_his_pt(rot_his, his_ne2, point)
-                rot_his = struc.from_template(his_conf, rot_his[np.newaxis,:])
-                outfile = "conf_{:0>2}_{:0>2}_{:0>2}.pdb".format(si, pi, hi)
-                struc.io.save_structure(outfile, rot_his)
-        debug(points, si)
+                coords[hi] = move_his_pt(rot_his, his_ne2, point)
+            coords = struc.from_template(his_conf, coords)
+            outfile = "conf_{:0>2}_{:0>2}.pdb".format(si, pi)
+            struc.io.save_structure(outfile, coords)
+        if debug:
+            debug_rotamer_build_pymol(points, si, len(ser_clu))
 
-
-
-
-def debug(points, clu_id):
-    # pts = points * 3
-    # # print(pts)
-    # rots = rotate_coords(pts, axis=[3,5,1], angle_degrees=45)
+def debug_rotamer_build_pymol(points, clu_id, total_confs):
     out = "load ser_clusters.pdb\n"
-    i = 1
-    # print(rots)
+    out += "split_states ser_clusters\n"
+    out += "delete ser_clusters\n"
+    for i in range(total_confs):
+        if clu_id == i:
+            continue
+        out += "delete ser_clusters_{:0>4}\n".format(i+1)
     for r in points:
-        out += "pseudoatom p{}, pos=[{:8.6f}, {:8.6f}, {:8.6f}], color=magenta\n".format(i, r[0], r[1], r[2])
-        i += 1
-    out += "group points, p*\n"
-    for i in range(26):
-        for j in range(20):
-            out += "load conf_{:0>2}_{:0>2}_{:0>2}.pdb\n".format(clu_id, i, j)
-    for i in range(26):
-        out += "group conf_{:0>2}_{:0>2}, conf_{:0>2}_{:0>2}*\n".format(clu_id, i, clu_id, i)
+        out += "pseudoatom points, pos=[{:8.6f}, {:8.6f}, {:8.6f}], color=violet\n".format(r[0], r[1], r[2])
+    for i in range(points.shape[0]):
+        out += "load conf_{:0>2}_{:0>2}.pdb\n".format(clu_id, i)
+    out += "as lines, all\n"
+    out += "as nb_spheres, points\n"
+    out += "care_color_HH all\n"
+    out += "color violet, points\n"
+    out += "hide lines, element H\n"
+    out += "show sticks, ser_clusters_{:0>4}\n".format(clu_id+1)
+    out += "center ser_clusters_{:0>4} and name OG\n".format(clu_id+1)
     with open("debug_{:0>2}.pml".format(clu_id), "w") as outstream:
         outstream.write(out)
 
-func1("ser_clusters.pdb", "his_clusters.pdb")
+def evaluate_backbones(ser_clufile, his_clufile):
+    pass
+
+
+
+
+build_conformations("ser_clusters.pdb", "his_clusters.pdb", debug=False)
+evaluate_backbones("ser_clusters.pdb", "his_clusters.pdb")

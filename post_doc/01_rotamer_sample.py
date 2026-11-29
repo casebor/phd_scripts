@@ -81,6 +81,8 @@ def get_rotamers2(resname, bbone=None, sample_size=60):
     if bbone is None:
         bbone = ["N", "C", "O", "OXT"]
     resid = struc.info.residue(resname)
+    for i in range(len(resid)):
+        resid.chain_id[i] = "A"
     bond_list = resid.bonds
     rotatable_bonds = struc.find_rotatable_bonds(bond_list)
     for atom_name in bbone:
@@ -130,6 +132,8 @@ def get_rotamers2(resname, bbone=None, sample_size=60):
                 final_coords.append(coord)
     final_coords = np.array(final_coords)
     rotamers = struc.from_template(resid, final_coords)
+    for i in range(len(rotamers)):
+        rotamers.chain_id[i] = "A"
     rotamers = struc.superimpose(rotamers[0], rotamers,
         atom_mask=struc.filter_peptide_backbone(rotamers)).apply(rotamers)
     print("Number of conformations generated:", rotamers.coord.shape[0])
@@ -156,6 +160,24 @@ def get_clusters(prepname, atoms, threshold=0.5):
         _clu_i = np.where(labels == c)[0]
         struc.io.save_structure("{}_cl_{:0>2}.pdb".format(prepname, c), atoms[_clu_i])
 
+def make_cluster_inputs():
+    out = """parm SER_all.pdb
+trajin SER_all.pdb
+cluster serclus hieragglo clusters 5 complete rms nofit !@H= out ser_clusters.out info ser_clusters.info summary ser_clusters.summ singlerepout ser_clusters.pdb singlerepfmt pdb
+go
+quit
+"""
+    with open("ser_clust.in", "w") as outstream:
+        outstream.write(out)
+    out = """parm HIS_all.pdb
+trajin HIS_all.pdb
+cluster hisclus hieragglo clusters 20 complete rms nofit !@H= out his_clusters.out info his_clusters.info summary his_clusters.summ singlerepout his_clusters.pdb singlerepfmt pdb
+go
+quit
+"""
+    with open("his_clust.in", "w") as outstream:
+        outstream.write(out)
+
 
 # Rotamers for SER are simpler since there is only the OG that moves with respect
 # to the rest of the residue
@@ -174,3 +196,5 @@ struc.io.save_structure("SER_all.pdb", myrot)
 myrot = get_rotamers2("HIS")
 struc.io.save_structure("HIS_all.pdb", myrot)
 # get_clusters("HIS", myrot)
+
+make_cluster_inputs()
