@@ -132,8 +132,8 @@ def get_rotamers2(resname, bbone=None, sample_size=60):
                 final_coords.append(coord)
     final_coords = np.array(final_coords)
     rotamers = struc.from_template(resid, final_coords)
-    for i in range(len(rotamers)):
-        rotamers.chain_id[i] = "A"
+    # for i in range(len(rotamers)):
+    #     rotamers.chain_id[i] = "A"
     rotamers = struc.superimpose(rotamers[0], rotamers,
         atom_mask=struc.filter_peptide_backbone(rotamers)).apply(rotamers)
     print("Number of conformations generated:", rotamers.coord.shape[0])

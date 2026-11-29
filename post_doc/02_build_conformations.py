@@ -185,6 +185,19 @@ def build_conformations(ser_clufile, his_clufile, debug=True):
     ser_clu = hand_file.get_structure()
     hand_file = pdb_hand.PDBFile.read(his_clufile)
     his_clu = hand_file.get_structure()
+    # We create a chain object to have SER and HIS in the same molecule, and add
+    # templates for both residues
+    chain_temp = struc.AtomArray(0)
+    _ser = struc.info.residue("SER")
+    for i in range(len(_ser)):
+        _ser.chain_id[i] = "A"
+        _ser.res_id[i] = 1
+    _his = struc.info.residue("HIS")
+    for i in range(len(_his)):
+        _his.chain_id[i] = "A"
+        _his.res_id[i] = 2
+    chain_temp += _ser
+    chain_temp += _his
     # We need to rotate the points to align with the CB-OG vector of each rotamer.
     # Hence, we need to calculate the vectors and points for each conformation
     for si,ser_conf in enumerate(ser_clu):
@@ -193,6 +206,11 @@ def build_conformations(ser_clufile, his_clufile, debug=True):
         # First we rotate the points and then translate them to the OG atom
         points = rotate_points(points, ser_vec)
         points = move_points(points, ser_og)
+        # Now we create a ser of coordinates for each rotamer of HIS with the
+        # same SER coordinate
+        ser_coords = np.empty([len(his_clu),len(ser_clu[0]), 3])
+        for i in range(len(his_clu)):
+            ser_coords[i] = ser_conf.coord
         # For each point, we need to generate all the HIS conformations possible
         for pi,point in enumerate(points):
             coords = np.empty([len(his_clu),len(his_clu[0]), 3])
@@ -209,22 +227,19 @@ def build_conformations(ser_clufile, his_clufile, debug=True):
                 # with the vector from SER using atom NE2 as pivot
                 rot_his, his_ne2 = rotate_his_NE2(his_conf, ser_his_norm, -ser_his_angle)
                 coords[hi] = move_his_pt(rot_his, his_ne2, point)
-            coords = struc.from_template(his_conf, coords)
+            # Create the chain object using the template created before, and we
+            # add the coordinates of SER and HIS with np.hstack, since the coords
+            # need to be together, not one after the other
+            chain = struc.from_template(chain_temp, np.hstack([ser_coords, coords]))
             outfile = "conf_{:0>2}_{:0>2}.pdb".format(si, pi)
-            struc.io.save_structure(outfile, coords)
+            struc.io.save_structure(outfile, chain)
         if debug:
             debug_rotamer_build_pymol(points, si, len(ser_clu))
 
 def debug_rotamer_build_pymol(points, clu_id, total_confs):
-    out = "load ser_clusters.pdb\n"
-    out += "split_states ser_clusters\n"
-    out += "delete ser_clusters\n"
-    for i in range(total_confs):
-        if clu_id == i:
-            continue
-        out += "delete ser_clusters_{:0>4}\n".format(i+1)
-    for r in points:
-        out += "pseudoatom points, pos=[{:8.6f}, {:8.6f}, {:8.6f}], color=violet\n".format(r[0], r[1], r[2])
+    out = ""
+    for p in points:
+        out += "pseudoatom points, pos=[{:8.6f}, {:8.6f}, {:8.6f}], color=violet\n".format(p[0], p[1], p[2])
     for i in range(points.shape[0]):
         out += "load conf_{:0>2}_{:0>2}.pdb\n".format(clu_id, i)
     out += "as lines, all\n"
@@ -232,16 +247,18 @@ def debug_rotamer_build_pymol(points, clu_id, total_confs):
     out += "care_color_HH all\n"
     out += "color violet, points\n"
     out += "hide lines, element H\n"
-    out += "show sticks, ser_clusters_{:0>4}\n".format(clu_id+1)
-    out += "center ser_clusters_{:0>4} and name OG\n".format(clu_id+1)
+    out += "show sticks, resn SER\n"
+    out += "center resn SER and name OG\n"
     with open("debug_{:0>2}.pml".format(clu_id), "w") as outstream:
         outstream.write(out)
 
-def evaluate_backbones(ser_clufile, his_clufile):
-    pass
+def evaluate_backbones(conformer_file):
+    hand_file = pdb_hand.PDBFile.read(conformer_file)
+    conformer = hand_file.get_structure()
+    ser_mask = conformer[0].res_name == "SER"
 
 
 
 
-build_conformations("ser_clusters.pdb", "his_clusters.pdb", debug=False)
-evaluate_backbones("ser_clusters.pdb", "his_clusters.pdb")
+build_conformations("ser_clusters.pdb", "his_clusters.pdb")
+# evaluate_backbones()
