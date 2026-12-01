@@ -10,6 +10,11 @@ from scipy.spatial.distance import squareform
 from scipy.cluster.hierarchy import linkage, fcluster
 
 
+# HIS = struc.info.residue("HIS")
+# HID = HIS[HIS.atom_name != "HE2"].copy()
+# HID.res_name[:] = "HID"
+
+
 def get_rotamers(resname, bbone=None, sample_size=60):
     if bbone is None:
         bbone = ["N", "C", "O", "OXT"]
@@ -132,11 +137,18 @@ def get_rotamers2(resname, bbone=None, sample_size=60):
                 final_coords.append(coord)
     final_coords = np.array(final_coords)
     rotamers = struc.from_template(resid, final_coords)
-    # for i in range(len(rotamers)):
-    #     rotamers.chain_id[i] = "A"
     rotamers = struc.superimpose(rotamers[0], rotamers,
         atom_mask=struc.filter_peptide_backbone(rotamers)).apply(rotamers)
     print("Number of conformations generated:", rotamers.coord.shape[0])
+    if resname == "HIS":
+        _mask = rotamers.res_name == "HIS"
+        _mask &= rotamers.atom_name == "HE2"
+        rotamers = rotamers[:,~_mask].copy()
+        rotamers.res_name[:] = "HID"
+    elif resname == "ASP":
+        _mask = rotamers.res_name == "ASP"
+        _mask &= rotamers.atom_name == "HD2"
+        rotamers = rotamers[:,~_mask].copy()
     return rotamers
 
 def get_clusters(prepname, atoms, threshold=0.5):
@@ -177,12 +189,20 @@ quit
 """
     with open("his_clust.in", "w") as outstream:
         outstream.write(out)
+    out = """parm ASP_all.pdb
+trajin ASP_all.pdb
+cluster aspclus hieragglo clusters 20 complete rms nofit !@H= out asp_clusters.out info asp_clusters.info summary asp_clusters.summ singlerepout asp_clusters.pdb singlerepfmt pdb
+go
+quit
+"""
+    with open("asp_clust.in", "w") as outstream:
+        outstream.write(out)
 
 
 # Rotamers for SER are simpler since there is only the OG that moves with respect
 # to the rest of the residue
-myrot = get_rotamers2("SER")
-struc.io.save_structure("SER_all.pdb", myrot)
+# myrot = get_rotamers2("SER")
+# struc.io.save_structure("SER_all.pdb", myrot)
 # get_clusters("SER", myrot)
 
 # In the case of HIS it is a bit more complicated, since the rotation can occur
@@ -193,8 +213,11 @@ struc.io.save_structure("SER_all.pdb", myrot)
 # myrot = get_rotamers("HIS", bbone=["N", "C", "O", "OXT", "CA"])
 # get_clusters("Z_HIS_CB_CG", myrot)
 
-myrot = get_rotamers2("HIS")
-struc.io.save_structure("HIS_all.pdb", myrot)
+# myrot = get_rotamers2("HIS")
+# struc.io.save_structure("HID_all.pdb", myrot)
 # get_clusters("HIS", myrot)
 
-make_cluster_inputs()
+myrot = get_rotamers2("ASP", bbone=["N", "C", "O", "OXT", "OD2"])
+struc.io.save_structure("ASP_all.pdb", myrot)
+
+# make_cluster_inputs()

@@ -6,6 +6,7 @@
 
 import os
 import numpy as np
+import itertools as itt
 from typing import List
 import biotite.structure as struc
 import biotite.structure.io.pdb as pdb_hand
@@ -42,6 +43,12 @@ POINTS = np.array([[ 0.000000, 1.000000, 0.000000],
                    [ 0.000000, 0.000000,-1.000000],
                    [ 0.587786, 0.000000,-0.809017],
                    [ 0.951058, 0.000000,-0.309013]], dtype=np.float32)
+
+HIS = struc.info.residue("HIS")
+HID = HIS[HIS.atom_name != "HE2"].copy()
+HID.res_name[:] = "HID"
+ASP = struc.info.residue("ASP")
+ASP = ASP[ASP.atom_name != "HD2"].copy()
 
 
 def get_unit_vector(vector: np.ndarray) -> np.ndarray:
@@ -192,10 +199,10 @@ def build_conformations(ser_clufile, his_clufile, debug=True):
     for i in range(len(_ser)):
         _ser.chain_id[i] = "A"
         _ser.res_id[i] = 1
-    _his = struc.info.residue("HIS")
+    _his = HID.copy()
     for i in range(len(_his)):
         _his.chain_id[i] = "A"
-        _his.res_id[i] = 2
+        _his.res_id[i] = 5
     chain_temp += _ser
     chain_temp += _his
     # We need to rotate the points to align with the CB-OG vector of each rotamer.
@@ -252,13 +259,90 @@ def debug_rotamer_build_pymol(points, clu_id, total_confs):
     with open("debug_{:0>2}.pml".format(clu_id), "w") as outstream:
         outstream.write(out)
 
+def get_ser_normal(ser_atoms):
+    for atom in ser_atoms:
+        if atom.atom_name == "CA":
+            ca = atom.coord
+        if atom.atom_name == "CB":
+            cb = atom.coord
+    return get_unit_vector(cb-ca)
+
+def same_side_on_plane(normal, point, his_atoms):
+    # We only calculate the constant d for the plane equation AX + BY + CZ + D = 0
+    # since ABC are known, these a re the components of the normal, so A = nx,
+    # B = ny and C = nz
+    d = -np.dot(normal, point)
+    # Then we create a point on the side of the plane that points towards the
+    # backbone of the residue to store its value
+    temp = point - normal
+    temp = np.dot(normal, temp) + d
+    for atom in his_atoms:
+        # Depending which atom we choose here, the method will be less or more
+        # restrictive with the conformations allowed.
+        # TODO: check later if the distance from the position is inside a threshold
+        if atom.atom_name == "CA":
+            # We use the coordinates of CA to check the value provided by the
+            # plane equation
+            pos = np.dot(normal, atom.coord) + d
+            # Check if has the same sign as the temp point
+            if pos*temp > 0:
+                return True
+    return False
+
+def get_vdw_sum_pow(elem1, elem2):
+    d = struc.info.vdw_radius_single(elem1)
+    d += struc.info.vdw_radius_single(elem2)
+    d /= 2.0
+    return d*d
+
+def get_cov_sum_pow(elem1, elem2):
+    radii = {"C":0.77, "H":0.37, "O":0.73, "N":0.75, "S":1.02}
+    d = radii[elem1] + radii[elem2]
+    return d*d
+
+def get_pow_distance(at1, at2):
+    dist = at1.coord - at2.coord
+    return dist[0]*dist[0] + dist[1]*dist[1] + dist[2]*dist[2]
+
+def are_atoms_clashing(atoms1, atoms2):
+    elems = set(atoms1.element).union(set(atoms2.element))
+    pairs = [c for c in itt.product(elems, repeat=2)]
+    distances = {}
+    for p in pairs:
+        distances[p] = get_vdw_sum_pow(p[0], p[1])
+    for at1 in atoms1:
+        for at2 in atoms2:
+            dist = get_pow_distance(at1, at2)
+            if dist <= distances[(at1.element, at2.element)]:
+                return True
+    return False
+
 def evaluate_backbones(conformer_file):
     hand_file = pdb_hand.PDBFile.read(conformer_file)
-    conformer = hand_file.get_structure()
-    ser_mask = conformer[0].res_name == "SER"
+    traj = hand_file.get_structure()
+    ser_mask = traj[0].res_name == "SER"
+    valid_frames = []
+    for frame in traj:
+        ser_norm = get_ser_normal(frame[ser_mask])
+        ser_cb_mask = traj[0].res_name == "SER"
+        ser_cb_mask &= traj[0].atom_name == "CB"
+        is_valid = same_side_on_plane(ser_norm, frame[ser_cb_mask].coord[0], frame[~ser_mask])
+        is_valid &= not are_atoms_clashing(frame[ser_mask], frame[~ser_mask])
+        if is_valid:
+            valid_frames.append(frame)
+    print("Valid conformations for", conformer_file, "file:", len(valid_frames))
+    if len(valid_frames) > 0:
+        coords = np.empty([len(valid_frames),len(traj[0]), 3])
+        for i,frame in enumerate(valid_frames):
+            coords[i] = frame.coord
+        chain = struc.from_template(traj[0], coords)
+        outfile = "valid_" + conformer_file
+        struc.io.save_structure(outfile, chain)
 
 
 
-
-build_conformations("ser_clusters.pdb", "his_clusters.pdb")
-# evaluate_backbones()
+build_conformations("ser_clusters.pdb", "hid_clusters.pdb")
+conf_files = [f for f in os.listdir(".") if f.startswith("conf_") and f.endswith(".pdb")]
+conf_files.sort()
+for cf in conf_files:
+    evaluate_backbones(cf)
