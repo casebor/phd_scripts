@@ -28,7 +28,7 @@ def _equalize_his(first, second):
     return first, second
 
 
-def present_triad(protein, code):
+def present_triad(protein, code, dist1=5.0, dist2=5.0):
     ser_og = protein.select_atoms("resname SER and name OG")
     his_ne2 = protein.select_atoms("resname HIS and name NE2")
     his_nd1 = protein.select_atoms("resname HIS and name ND1")
@@ -42,8 +42,8 @@ def present_triad(protein, code):
     his_ne2, his_nd1 = _equalize_his(his_ne2, his_nd1)
     dists_ser_his = mda_di.distance_array(ser_og.positions, his_ne2.positions)
     dists_his_asp = mda_di.distance_array(his_nd1.positions, asp_cg.positions)
-    mask_sh = dists_ser_his < 5.0
-    mask_hd = dists_his_asp < 5.0
+    mask_sh = dists_ser_his < dist1
+    mask_hd = dists_his_asp < dist2
     if mask_sh.sum() > 0 and mask_hd.sum() > 0:
         triad_ids = []
         _s, _h = np.where(mask_sh == True)
