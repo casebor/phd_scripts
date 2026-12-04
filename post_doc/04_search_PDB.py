@@ -27,49 +27,75 @@ def _equalize_his(first, second):
     second = second[mask]
     return first, second
 
+def get_his_atoms_in_chain(atoms, protein):
+    rids = np.unique(atoms.resids)
+    ne2, nd1 = mda.AtomGroup([], protein), mda.AtomGroup([], protein)
+    for i in rids:
+        _ne2 = atoms.select_atoms("resid {} and name NE2".format(i))
+        _nd1 = atoms.select_atoms("resid {} and name ND1".format(i))
+        if len(_ne2)==0 or len(_nd1)==0:
+            continue
+        else:
+            if len(_ne2) == len(_nd1):
+                ne2 += _ne2
+                nd1 += _nd1
+    return ne2, nd1
 
 def present_triad(protein, code, dist1=5.0, dist2=5.0):
-    ser_og = protein.select_atoms("resname SER and name OG")
-    his_ne2 = protein.select_atoms("resname HIS and name NE2")
-    his_nd1 = protein.select_atoms("resname HIS and name ND1")
-    asp_cg = protein.select_atoms("resname ASP and name CG")
-    to_reject = len(ser_og) == 0
-    to_reject |= len(his_ne2) == 0
-    to_reject |= len(his_nd1) == 0
-    to_reject |= len(asp_cg) == 0
-    if to_reject:
+    # Since there were issues between atoms that were not in the same chain, now
+    # I check only between atoms that are in the same chain. This will mean that
+    # if there are active sites composed by two or more chains, this approach
+    # will disregard them
+    chains = np.unique(protein.select_atoms("protein").chainIDs)
+    triads = []
+    for ch in chains:
+        try:
+            _ch_atoms = protein.select_atoms("chainID "+ch)
+        except:
+            print("Error on pdb", code, "with chain", ch)
+            continue
+        _his_atoms = _ch_atoms.select_atoms("resname HIS")
+        his_ne2, his_nd1 = get_his_atoms_in_chain(_his_atoms, protein)
+        ser_og = _ch_atoms.select_atoms("resname SER and name OG")
+        asp_cg = _ch_atoms.select_atoms("resname ASP and name CG")
+        to_reject = len(ser_og) == 0
+        to_reject |= len(his_ne2) == 0
+        to_reject |= len(his_nd1) == 0
+        to_reject |= len(asp_cg) == 0
+        if to_reject:
+            continue
+        assert len(his_nd1) == len(his_ne2), "Amount of atom in HIS is not matching: " + code
+        dists_ser_his = mda_di.distance_array(ser_og.positions, his_ne2.positions)
+        dists_his_asp = mda_di.distance_array(his_nd1.positions, asp_cg.positions)
+        mask_sh = dists_ser_his < dist1
+        mask_hd = dists_his_asp < dist2
+        assert mask_sh.shape[1] == mask_hd.shape[0], "Error in masks: " + code
+        if mask_sh.sum() > 0 and mask_hd.sum() > 0:
+            triad_ids = []
+            _s, _h = np.where(mask_sh == True)
+            for s_id,h_id in zip(_s,_h):
+                if mask_hd[h_id].sum() > 0:
+                    _d = np.where(mask_hd[h_id] == True)[0]
+                    for d_id in _d:
+                        triad_ids.append((s_id, h_id, d_id))
+            if len(triad_ids) > 0:
+                for ids in triad_ids:
+                    s = {"chain":ser_og[ids[0]].chainID, "resid":int(ser_og[ids[0]].resid),
+                         "resname":ser_og[ids[0]].resname, "atom":ser_og[ids[0]].name,
+                         "pos":ser_og[ids[0]].position.tolist()}
+                    he = {"chain":his_ne2[ids[1]].chainID, "resid":int(his_ne2[ids[1]].resid),
+                          "resname":his_ne2[ids[1]].resname, "atom":his_ne2[ids[1]].name,
+                          "pos":his_ne2[ids[1]].position.tolist()}
+                    hd = {"chain":his_nd1[ids[1]].chainID, "resid":int(his_nd1[ids[1]].resid),
+                          "resname":his_nd1[ids[1]].resname, "atom":his_nd1[ids[1]].name,
+                          "pos":his_nd1[ids[1]].position.tolist()}
+                    d = {"chain":asp_cg[ids[2]].chainID, "resid":int(asp_cg[ids[2]].resid),
+                         "resname":asp_cg[ids[2]].resname, "atom":asp_cg[ids[2]].name,
+                         "pos":asp_cg[ids[2]].position.tolist()}
+                    triads.append((s, he, hd, d))
+    if len(triads) == 0:
         return None
-    his_ne2, his_nd1 = _equalize_his(his_ne2, his_nd1)
-    dists_ser_his = mda_di.distance_array(ser_og.positions, his_ne2.positions)
-    dists_his_asp = mda_di.distance_array(his_nd1.positions, asp_cg.positions)
-    mask_sh = dists_ser_his < dist1
-    mask_hd = dists_his_asp < dist2
-    if mask_sh.sum() > 0 and mask_hd.sum() > 0:
-        triad_ids = []
-        _s, _h = np.where(mask_sh == True)
-        for s_id,h_id in zip(_s,_h):
-            if mask_hd[h_id].sum() > 0:
-                _d = np.where(mask_hd[h_id] == True)[0]
-                for d_id in _d:
-                    triad_ids.append((s_id, h_id, d_id))
-        if len(triad_ids) > 0:
-            triads = []
-            for ids in triad_ids:
-                s = {"chain":ser_og[ids[0]].chainID, "resid":int(ser_og[ids[0]].resid),
-                     "resname":ser_og[ids[0]].resname, "atom":ser_og[ids[0]].name,
-                     "pos":ser_og[ids[0]].position.tolist()}
-                he = {"chain":his_ne2[ids[1]].chainID, "resid":int(his_ne2[ids[1]].resid),
-                      "resname":his_ne2[ids[1]].resname, "atom":his_ne2[ids[1]].name,
-                      "pos":his_ne2[ids[1]].position.tolist()}
-                hd = {"chain":his_nd1[ids[1]].chainID, "resid":int(his_nd1[ids[1]].resid),
-                      "resname":his_nd1[ids[1]].resname, "atom":his_nd1[ids[1]].name,
-                      "pos":his_nd1[ids[1]].position.tolist()}
-                d = {"chain":asp_cg[ids[2]].chainID, "resid":int(asp_cg[ids[2]].resid),
-                     "resname":asp_cg[ids[2]].resname, "atom":asp_cg[ids[2]].name,
-                     "pos":asp_cg[ids[2]].position.tolist()}
-                triads.append((s, he, hd, d))
-            return triads
-    return None
+    return triads
 
 def split_pdb_files(filelist, nproc):
     fsize = int(np.ceil(len(filelist)/nproc))
@@ -86,7 +112,7 @@ def _process_pdbs(files):
         outs[prot_code] = present_triad(protein, prot_code)
     return outs
 
-def search_database(datapath, nproc=10):
+def search_database(datapath, nproc=20):
     codes = os.listdir(datapath)
     files = []
     for c in codes:
@@ -110,7 +136,7 @@ def function():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         results = search_database("/media/casebor/e5a88398-bb94-4e21-9e17-a96197885a3c/PDB_database/mmCIF")
-    with open("search_5A_multichain_list.json", "w") as outs:
+    with open("search_5A_singlechain_list.json", "w") as outs:
         outs.write(json.dumps(results, indent=2))
 
 function()
