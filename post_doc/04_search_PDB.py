@@ -64,12 +64,16 @@ def present_triad(protein, code, dist1=5.0, dist2=5.0):
         to_reject |= len(asp_cg) == 0
         if to_reject:
             continue
-        assert len(his_nd1) == len(his_ne2), "Amount of atom in HIS is not matching: " + code
+        if len(his_nd1) != len(his_ne2):
+            print("Amount of atom in HIS is not matching:", code)
+            continue
         dists_ser_his = mda_di.distance_array(ser_og.positions, his_ne2.positions)
         dists_his_asp = mda_di.distance_array(his_nd1.positions, asp_cg.positions)
         mask_sh = dists_ser_his < dist1
         mask_hd = dists_his_asp < dist2
-        assert mask_sh.shape[1] == mask_hd.shape[0], "Error in masks: " + code
+        if mask_sh.shape[1] != mask_hd.shape[0]:
+            print("Error in masks:", code)
+            continue
         if mask_sh.sum() > 0 and mask_hd.sum() > 0:
             triad_ids = []
             _s, _h = np.where(mask_sh == True)
@@ -82,16 +86,16 @@ def present_triad(protein, code, dist1=5.0, dist2=5.0):
                 for ids in triad_ids:
                     s = {"chain":ser_og[ids[0]].chainID, "resid":int(ser_og[ids[0]].resid),
                          "resname":ser_og[ids[0]].resname, "atom":ser_og[ids[0]].name,
-                         "pos":ser_og[ids[0]].position.tolist()}
+                         "pos":ser_og[ids[0]].position.tolist(), "dist":dists_ser_his[ids[0],ids[1]]}
                     he = {"chain":his_ne2[ids[1]].chainID, "resid":int(his_ne2[ids[1]].resid),
                           "resname":his_ne2[ids[1]].resname, "atom":his_ne2[ids[1]].name,
-                          "pos":his_ne2[ids[1]].position.tolist()}
+                          "pos":his_ne2[ids[1]].position.tolist(), "dist":dists_ser_his[ids[0],ids[1]]}
                     hd = {"chain":his_nd1[ids[1]].chainID, "resid":int(his_nd1[ids[1]].resid),
                           "resname":his_nd1[ids[1]].resname, "atom":his_nd1[ids[1]].name,
-                          "pos":his_nd1[ids[1]].position.tolist()}
+                          "pos":his_nd1[ids[1]].position.tolist(), "dist":dists_his_asp[ids[1],ids[2]]}
                     d = {"chain":asp_cg[ids[2]].chainID, "resid":int(asp_cg[ids[2]].resid),
                          "resname":asp_cg[ids[2]].resname, "atom":asp_cg[ids[2]].name,
-                         "pos":asp_cg[ids[2]].position.tolist()}
+                         "pos":asp_cg[ids[2]].position.tolist(), "dist":dists_his_asp[ids[1],ids[2]]}
                     triads.append((s, he, hd, d))
     if len(triads) == 0:
         return None
@@ -109,7 +113,8 @@ def _process_pdbs(files):
     for f in files:
         protein = mda.Universe(f)
         prot_code = os.path.basename(f)[:-7]
-        outs[prot_code] = present_triad(protein, prot_code)
+        outs[prot_code] = present_triad(protein, prot_code, 3.5, 4.0)
+        protein.trajectory.close()
     return outs
 
 def search_database(datapath, nproc=20):
@@ -135,8 +140,8 @@ def function():
     import warnings
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        results = search_database("/media/casebor/e5a88398-bb94-4e21-9e17-a96197885a3c/PDB_database/mmCIF")
-    with open("search_5A_singlechain_list.json", "w") as outs:
+        results = search_database("/media/casebor/e5a88398-bb94-4e21-9e17-a96197885a3c/PDB_database_03_12_2026/mmCIF")
+    with open("search_3.5A_4A_singlechain_list.json", "w") as outs:
         outs.write(json.dumps(results, indent=2))
 
 function()
