@@ -356,6 +356,14 @@ def make_cluster_input(kmeans=True):
 
 #-------------------- Third block START --------------------#
 
+def is_already_clustered(protfile):
+    data = [(p,s,f) for (p,s,f) in os.walk("04_clusters")]
+    allfiles = []
+    for d in data[1:]:
+        if protfile in set(d[-1]):
+            return True, os.path.basename(d[0])
+    return False, None
+
 def _make_cluster_to(ref_path, triad_files, cluster_id, threshold):
     ref_prot = mda.Universe(ref_path)
     ref_atoms = get_pairfit_atoms(ref_prot)
@@ -363,10 +371,15 @@ def _make_cluster_to(ref_path, triad_files, cluster_id, threshold):
     cluster_codes = []
     outside_files = []
     for pf in triad_files:
-        _f = "03_clusters/clu_{:0>2}/clu_{:0>2}_{}".format(cluster_id, cluster_id, os.path.basename(pf))
-        if os.path.isfile(_f):
-            cluster_codes.append(os.path.basename(pf)[:-4])
+        _f = "04_clusters/clu_{:0>2}/{}".format(cluster_id, os.path.basename(pf))
+        to_check = is_already_clustered(pf)
+        if to_check[0]:
+            if to_check[1] == "clu_{:0>2}".format(cluster_id):
+                cluster_codes.append(os.path.basename(pf)[:-4])
             continue
+        # if os.path.isfile(_f):
+        #     cluster_codes.append(os.path.basename(pf)[:-4])
+        #     continue
         try:
             prot = mda.Universe(pf)
         except IndexError:
@@ -386,6 +399,7 @@ def _make_cluster_to(ref_path, triad_files, cluster_id, threshold):
             print("Error in filtering atoms for file {}".format(pf))
             continue
         if rmsd <= threshold:
+            os.makedirs("04_clusters/clu_{:0>2}".format(cluster_id), exist_ok=True)
             _prot.atoms.write(_f)
             cluster_codes.append(os.path.basename(pf)[:-4])
         else:
@@ -393,13 +407,16 @@ def _make_cluster_to(ref_path, triad_files, cluster_id, threshold):
         prot.trajectory.close()
         del prot, prot_to_move, prot_com
     _filtered_ref = filter_atoms(ref_prot)
-    _rf = "clusters/clu_{:0>2}_{}".format(cluster_id, os.path.basename(ref_path))
+    if len(cluster_codes) == 0:
+        _rf = "04_clusters/singletons/{}".format(os.path.basename(ref_path))
+    else:
+        _rf = "04_clusters/clu_{:0>2}/{}".format(cluster_id, os.path.basename(ref_path))
     _filtered_ref.atoms.write(_rf)
     ref_prot.trajectory.close()
     return (cluster_codes, outside_files)
 
-def _build_clusters(ref_path, triad_files, cluster_id, nproc=10, threshold=1.0):
-    os.makedirs("03_clusters", exist_ok=True)
+def _build_cluster(ref_path, triad_files, cluster_id, nproc=10, threshold=1.0):
+    os.makedirs("04_clusters/singletons", exist_ok=True)
     batches = split_codes(triad_files, nproc)
     in_out_codes = []
     codes_in = []
@@ -419,7 +436,7 @@ def _build_clusters(ref_path, triad_files, cluster_id, nproc=10, threshold=1.0):
     return (codes_in, out_files)
 
 def cluster_all_parallel():
-    triad_files = [os.path.join("03_aligned",f) for f in os.listdir("03_aligned")]
+    triad_files = _get_all_files_from("03_aligned")
     triad_files.sort()
     triad_files.insert(0, "Tfcut2_ref_prot.pdb")
     clu = 1
@@ -431,18 +448,21 @@ def cluster_all_parallel():
         amount = len(triad_files)
         print("Processing {} files".format(amount))
         print("Reference file:", ref_path)
-        outlog += "Cluster {:0>2} ref {}: ".format(clu, os.path.basename(ref_path))
-        clu_codes, triad_files = _build_clusters(ref_path, triad_files, clu, 20)
-        outlog += "{}\n".format(",".join(clu_codes))
+        clu_codes, triad_files = _build_cluster(ref_path, triad_files, clu, 20)
         triad_files.sort()
-        print("Processed {} files in {} secs".format(amount, time.time()-tstart))
-        print("\tCluster {:0>2} with {} pdbs".format(clu, len(clu_codes)))
-        clu += 1
+        if len(clu_codes) == 0:
+            print("File {} is a singleton, not creating a new cluster from it\n".format(ref_path))
+            outlog += "Singleton {}\n".format(ref_path)
+        else:
+            outlog += "Cluster {:0>2} ref {}: ".format(clu, os.path.basename(ref_path))
+            outlog += "{}\n".format(",".join(clu_codes))
+            print("\tCluster {:0>2} with {} pdbs".format(clu, len(clu_codes)))
+            clu += 1
+        print("Processed {} files in {} secs\n".format(amount, time.time()-tstart))
     with open("clusters_1A.log", "w") as outstream:
         outstream.write(outlog)
 
 def _make_cluster_traj(clu_files, out_path):
-    print(clu_files[:5])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         clu = mda.Universe(topology=clu_files[0])
@@ -457,48 +477,72 @@ def make_pymol_clusters(logfile, threshold=500):
     data = []
     with open(logfile, "r") as instream:
         for line in instream:
+            if line.startswith("Singleton"):
+                continue
             chunks = line.split()
             cluster_id = int(chunks[1])
             ref = os.path.basename(chunks[3][:-1])
-            if len(chunks) > 4:
-                elems = chunks[4].split(",")
-                elems = [e+".pdb" for e in elems]
-            else:
-                elems = []
+            elems = chunks[4].split(",")
+            elems = [e+".pdb" for e in elems]
             elems.insert(0, ref)
-            elems = ["clusters/clu_{:0>2}_{}".format(cluster_id, e) for e in elems]
+            elems = ["04_clusters/clu_{:0>2}/{}".format(cluster_id, e) for e in elems]
             data.append(elems)
+    refname = "clu_01_{}".format(len(data[0]))
     for i,elems in enumerate(data):
         if len(elems) >= threshold:
             _cf = "cluster_{:0>2}_{}.pdb".format(i+1, len(elems))
-            # _make_cluster_traj(elems, _cf)
+            if not os.path.isfile(_cf):
+                _make_cluster_traj(elems, _cf)
             _cn = "clu_{:0>2}_{}".format(i+1, len(elems))
             pymscript += "load {}, {}\n".format(_cf, _cn)
-            pymscript += _pyalign.format(CLU_OBJ=_cn, CLU_REF="clu_01_2833")
+            pymscript += _pyalign.format(CLU_OBJ=_cn, CLU_REF=refname)
     pymscript += "care_color_HH all\n"
     pymscript += "hide cartoon, all\n"
     pymscript += "hide sticks, all\n"
-    pymscript += "show sticks, clu_01_*\n"
+    pymscript += "show sticks, {}\n".format(refname)
     pymscript += "show lines, all\n"
-    with open("cluster_representatives.pml", "w") as outstream:
+    with open("04_cluster_representatives.pml", "w") as outstream:
+        outstream.write(pymscript)
+
+def make_pymol_singletons(logfile, ref_path="Tfcut2_ref_prot.pdb"):
+    pymscript = "load {}, {}\n".format(ref_path, ref_path[:-4])
+    _pyalign = "pair_fit {CLU_OBJ}///SER/N and state 1, {CLU_REF}///SER/N and state 1, {CLU_OBJ}///SER/CA and state 1, {CLU_REF}///SER/CA and state 1, {CLU_OBJ}///SER/C and state 1, {CLU_REF}///SER/C and state 1, {CLU_OBJ}///SER/CB and state 1, {CLU_REF}///SER/CB and state 1\n"
+    pdbfiles = []
+    with open(logfile, "r") as instream:
+        for line in instream:
+            if line.startswith("Singleton"):
+                chunks = line.split()
+                sing = os.path.basename(chunks[1])
+                pdbfiles.append("04_clusters/singletons/{}".format(sing))
+    for f in pdbfiles:
+        _sn = os.path.basename(f)[:-4]
+        pymscript += "load {}, {}\n".format(f, _sn)
+        pymscript += _pyalign.format(CLU_OBJ=_sn, CLU_REF=ref_path[:-4])
+    pymscript += "care_color_HH all\n"
+    pymscript += "hide cartoon, all\n"
+    pymscript += "hide sticks, all\n"
+    pymscript += "show sticks, {}\n".format(ref_path[:-4])
+    pymscript += "show lines, all\n"
+    with open("04_singletons.pml", "w") as outstream:
         outstream.write(pymscript)
 
 #-------------------- Third block END --------------------#
 
 
 
-# build_triads_from_db_serial("01_search_max_5A_dist.json", dist1=3.5, dist2=4.0)
-# build_triads_from_db_parallel("01_search_max_5A_dist.json", dist1=3.5, dist2=4.0, nproc=20)
+# build_triads_from_db_serial("01_search_max_5A_dist.json", dist1=3.0, dist2=3.3)
+# build_triads_from_db_parallel("01_search_max_5A_dist.json", dist1=3.0, dist2=3.3, nproc=20)
 
 # rmsds = fit_triads_parallel("Tfcut2_ref_prot.pdb", 20)
 # make_pymol_groups(rmsds, "Tfcut2_acsite.pdb")
 # make_cluster_input(False)
 
 # cluster_all_parallel()
-# make_pymol_clusters("clusters_1A.log", 100)
+# make_pymol_clusters("clusters_1A.log", 10)
+# make_pymol_singletons("clusters_1A.log")
 
 
-with open("01_search_max_5A_dist.json", "r") as instream:
-    database = json.load(instream)
-new_db, valids, invalids = get_data_at_dists(database, 3.0, 3.3)
-print(len(valids))
+# with open("01_search_max_5A_dist.json", "r") as instream:
+#     database = json.load(instream)
+# new_db, valids, invalids = get_data_at_dists(database, 3.0, 3.3)
+# print(len(valids))
