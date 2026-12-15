@@ -141,7 +141,7 @@ def function():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         results = search_database("/media/casebor/e5a88398-bb94-4e21-9e17-a96197885a3c/PDB_database_03_12_2026/mmCIF")
-    with open("search_3.5A_4A_singlechain_list.json", "w") as outs:
+    with open("01_search_max_5A_dist.json", "w") as outs:
         outs.write(json.dumps(results, indent=2))
 
 function()

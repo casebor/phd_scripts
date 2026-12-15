@@ -41,13 +41,13 @@ def get_data_at_dists(database, dist1, dist2):
     return new_db, valid, invalid
 
 def _get_missing_triads(codes, database):
-    if not os.path.isdir("triads"):
+    if not os.path.isdir("02_triads"):
         return codes
     new_codes = []
     for code in codes:
         done_pdb = True
         for i,dist in enumerate(database[code]):
-            pdbout = "triads/{}_{}_{:0>2}.pdb".format(code, dist[0]["chain"], i+1)
+            pdbout = "02_triads/{}/{}_{}_{:0>2}.pdb".format(code[1:3], code, dist[0]["chain"], i+1)
             done_pdb &= os.path.isfile(pdbout)
         if not done_pdb:
             new_codes.append(code)
@@ -63,7 +63,8 @@ def split_codes(codelist, nproc):
 def _process_code_triad(protfile, code, data):
     prot = mda.Universe(protfile)
     for i,dist in enumerate(data):
-        outpath = "triads/{}_{}_{:0>2}.pdb".format(code, dist[0]["chain"], i+1)
+        os.makedirs(os.path.join("02_triads",code[1:3]), exist_ok=True)
+        outpath = "02_triads/{}/{}_{}_{:0>2}.pdb".format(code[1:3], code, dist[0]["chain"], i+1)
         if os.path.isfile(outpath):
             continue
         at_ids = np.array([], dtype=int)
@@ -102,7 +103,7 @@ def build_triads_from_db_parallel(dbpath, dist1=5.0, dist2=5.0, nproc=10):
     for c in valids:
         i += len(new_db[c])
     print("Total files at the end:", i)
-    os.makedirs("triads", exist_ok=True)
+    os.makedirs("02_triads", exist_ok=True)
     n_valids = _get_missing_triads(valids, new_db)
     batches = split_codes(n_valids, nproc)
     with warnings.catch_warnings():
@@ -125,7 +126,7 @@ def build_triads_from_db_serial(dbpath, dist1=5.0, dist2=5.0):
     for c in valids:
         i += len(new_db[c])
     print("Total files at the end:", i)
-    os.makedirs("triads", exist_ok=True)
+    os.makedirs("02_triads", exist_ok=True)
     n_valids = _get_missing_triads(valids, new_db)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -194,7 +195,7 @@ def _align_triads_to(ref_path, triad_files):
     ref_atoms = get_pairfit_atoms(ref_prot)
     ref_com = ref_atoms.positions.mean(axis=0)
     for pf in triad_files:
-        _f = os.path.join("aligned", os.path.basename(pf))
+        _f = os.path.join("03_aligned", os.path.basename(pf)[1:3], os.path.basename(pf))
         if os.path.isfile(_f):
             continue
         try:
@@ -218,6 +219,7 @@ def _align_triads_to(ref_path, triad_files):
         except IndexError:
             print("IndexError in file {}".format(pf))
             continue
+        os.makedirs(os.path.join("03_aligned", os.path.basename(pf)[1:3]), exist_ok=True)
         codes.append((os.path.basename(pf)[:-4]))
         rmsds.append((rmsd))
         _prot.atoms.write(_f)
@@ -226,10 +228,20 @@ def _align_triads_to(ref_path, triad_files):
     ref_prot.trajectory.close()
     return (codes, rmsds)
 
+def _get_all_files_from(inpath):
+    data = [(p,s,f) for (p,s,f) in os.walk(inpath)]
+    files = []
+    for d in data[1:]:
+        files.extend(d[-1])
+    files = [os.path.join(data[0][0],f[1:3],f) for f in files]
+    files.sort()
+    return files
+
 def fit_triads_parallel(ref_path, nproc=10):
-    os.makedirs("aligned", exist_ok=True)
-    triad_files = [os.path.join("triads",f) for f in os.listdir("triads")]
-    triad_files.sort()
+    os.makedirs("03_aligned", exist_ok=True)
+    # triad_files = [os.path.join("02_triads",f) for f in os.listdir("02_triads")]
+    # triad_files.sort()
+    triad_files = _get_all_files_from("02_triads")
     batches = split_codes(triad_files, nproc)
     code_rmsds = []
     with warnings.catch_warnings():
@@ -250,9 +262,10 @@ def fit_triads_parallel(ref_path, nproc=10):
     return results
 
 def fit_triads(ref_path):
-    os.makedirs("aligned", exist_ok=True)
-    triad_files = [os.path.join("triads",f) for f in os.listdir("triads")]
-    triad_files.sort()
+    os.makedirs("03_aligned", exist_ok=True)
+    # triad_files = [os.path.join("02_triads",f) for f in os.listdir("02_triads")]
+    # triad_files.sort()
+    triad_files = _get_all_files_from("02_triads")
     ref_prot = mda.Universe(ref_path)
     ref_atoms = get_pairfit_atoms(ref_prot)
     ref_com = ref_atoms.positions.mean(axis=0)
@@ -262,7 +275,7 @@ def fit_triads(ref_path):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         for pf in triad_files:
-            _f = os.path.join("aligned", os.path.basename(pf))
+            _f = os.path.join("03_aligned", os.path.basename(pf))
             if os.path.isfile(_f):
                 continue
             try:
@@ -328,7 +341,7 @@ def make_pymol_groups(data, refpath):
         outstream.write(pymscript)
 
 def make_cluster_input(kmeans=True):
-    files = [os.path.join("aligned",f) for f in os.listdir("aligned")]
+    files = [os.path.join("03_aligned",f) for f in os.listdir("03_aligned")]
     test = ["trajin {}\n".format(f) for f in files]
     out = "parm Tfcut2_ref_prot.pdb\ntrajin Tfcut2_ref_prot.pdb\n"
     out += "".join(test)
@@ -350,7 +363,7 @@ def _make_cluster_to(ref_path, triad_files, cluster_id, threshold):
     cluster_codes = []
     outside_files = []
     for pf in triad_files:
-        _f = "clusters/clu_{:0>2}_{}".format(cluster_id, os.path.basename(pf))
+        _f = "03_clusters/clu_{:0>2}/clu_{:0>2}_{}".format(cluster_id, cluster_id, os.path.basename(pf))
         if os.path.isfile(_f):
             cluster_codes.append(os.path.basename(pf)[:-4])
             continue
@@ -386,7 +399,7 @@ def _make_cluster_to(ref_path, triad_files, cluster_id, threshold):
     return (cluster_codes, outside_files)
 
 def _build_clusters(ref_path, triad_files, cluster_id, nproc=10, threshold=1.0):
-    os.makedirs("clusters", exist_ok=True)
+    os.makedirs("03_clusters", exist_ok=True)
     batches = split_codes(triad_files, nproc)
     in_out_codes = []
     codes_in = []
@@ -406,7 +419,7 @@ def _build_clusters(ref_path, triad_files, cluster_id, nproc=10, threshold=1.0):
     return (codes_in, out_files)
 
 def cluster_all_parallel():
-    triad_files = [os.path.join("aligned",f) for f in os.listdir("aligned")]
+    triad_files = [os.path.join("03_aligned",f) for f in os.listdir("03_aligned")]
     triad_files.sort()
     triad_files.insert(0, "Tfcut2_ref_prot.pdb")
     clu = 1
@@ -474,13 +487,18 @@ def make_pymol_clusters(logfile, threshold=500):
 
 
 
-# build_triads_from_db_serial("04_search_max_5A_dist.json", dist1=3.5, dist2=4.0)
-# build_triads_from_db_parallel("04_search_max_5A_dist.json", dist1=3.5, dist2=4.0, nproc=20)
+# build_triads_from_db_serial("01_search_max_5A_dist.json", dist1=3.5, dist2=4.0)
+# build_triads_from_db_parallel("01_search_max_5A_dist.json", dist1=3.5, dist2=4.0, nproc=20)
 
 # rmsds = fit_triads_parallel("Tfcut2_ref_prot.pdb", 20)
 # make_pymol_groups(rmsds, "Tfcut2_acsite.pdb")
 # make_cluster_input(False)
 
 # cluster_all_parallel()
-make_pymol_clusters("clusters_1A.log", 100)
+# make_pymol_clusters("clusters_1A.log", 100)
 
+
+with open("01_search_max_5A_dist.json", "r") as instream:
+    database = json.load(instream)
+new_db, valids, invalids = get_data_at_dists(database, 3.0, 3.3)
+print(len(valids))

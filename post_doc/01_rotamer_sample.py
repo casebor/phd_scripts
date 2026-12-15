@@ -218,6 +218,6 @@ quit
 # get_clusters("HIS", myrot)
 
 myrot = get_rotamers2("ASP", bbone=["N", "C", "O", "OXT", "OD2"])
-struc.io.save_structure("ASP_all.pdb", myrot)
+# struc.io.save_structure("ASP_all.pdb", myrot)
 
 # make_cluster_inputs()
