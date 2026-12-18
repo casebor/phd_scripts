@@ -387,9 +387,8 @@ def evaluate_backbones(conformer_path):
         if is_valid:
             valid_frames.append(frame)
     print("Valid conformations for", conformer_name, "file:", len(valid_frames))
+    os.makedirs("validated", exist_ok=True)
     if len(valid_frames) > 0:
-        if not os.path.isdir("validated"):
-            os.makedirs("validated", exist_ok=True)
         coords = np.empty([len(valid_frames),len(traj[0]), 3])
         for i,frame in enumerate(valid_frames):
             coords[i] = frame.coord

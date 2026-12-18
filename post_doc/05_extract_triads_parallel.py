@@ -94,9 +94,6 @@ def build_triads_from_db_parallel(dbpath, dist1=5.0, dist2=5.0, nproc=10):
     with open(dbpath, "r") as instream:
         database = json.load(instream)
     new_db, valids, invalids = get_data_at_dists(database, dist1, dist2)
-    # with open("test_new_db.json", "w") as outs:
-    #     outs.write(json.dumps(new_db, indent=2))
-    # return
     print("Total entries:", len(valids)+len(invalids))
     print("\tValid entries:", len(valids), "\tInvalid entries:", len(invalids))
     i = 0
@@ -174,12 +171,15 @@ def filter_atoms(protein):
     for at in ser_prot:
         at.chainID = "A"
         at.residue.resid = 1
+        at.segment.segid = "A"
     for at in his_prot:
         at.chainID = "B"
         at.residue.resid = 5
+        at.segment.segid = "A"
     for at in asp_prot:
         at.chainID = "C"
         at.residue.resid = 9
+        at.segment.segid = "A"
     for name in ser_keys:
         filtered += ser_prot.select_atoms("name {}".format(name))[0]
     for name in his_keys:
@@ -501,7 +501,7 @@ def make_pymol_clusters(logfile, threshold=500):
     pymscript += "hide sticks, all\n"
     pymscript += "show sticks, {}\n".format(refname)
     pymscript += "show lines, all\n"
-    with open("04_cluster_representatives.pml", "w") as outstream:
+    with open("05_cluster_representatives.pml", "w") as outstream:
         outstream.write(pymscript)
 
 def make_pymol_singletons(logfile, ref_path="Tfcut2_ref_prot.pdb"):
@@ -523,15 +523,15 @@ def make_pymol_singletons(logfile, ref_path="Tfcut2_ref_prot.pdb"):
     pymscript += "hide sticks, all\n"
     pymscript += "show sticks, {}\n".format(ref_path[:-4])
     pymscript += "show lines, all\n"
-    with open("04_singletons.pml", "w") as outstream:
+    with open("05_singletons.pml", "w") as outstream:
         outstream.write(pymscript)
 
 #-------------------- Third block END --------------------#
 
 
 
-# build_triads_from_db_serial("01_search_max_5A_dist.json", dist1=3.0, dist2=3.3)
-# build_triads_from_db_parallel("01_search_max_5A_dist.json", dist1=3.0, dist2=3.3, nproc=20)
+# build_triads_from_db_serial("01_search_max_5A_dist.json", dist1=3.0, dist2=3.5)
+# build_triads_from_db_parallel("01_search_max_5A_dist.json", dist1=3.0, dist2=3.5, nproc=20)
 
 # rmsds = fit_triads_parallel("Tfcut2_ref_prot.pdb", 20)
 # make_pymol_groups(rmsds, "Tfcut2_acsite.pdb")
